@@ -36,10 +36,8 @@ object Mp4ClipTrimmer {
                 }
             }
             require(durationUs > 0L) { "Não foi possível identificar a duração do vídeo." }
-            require(durationUs >= windowUs) {
-                "O buffer ainda não tem 30 segundos completos. Aguarde o buffer encher e tente novamente."
-            }
-
+            // No início da captura, salva o que já existe; depois, limita a janela
+            // aos últimos 30 segundos disponíveis.
             val requestedStartUs = (durationUs - windowUs).coerceAtLeast(0L)
             extractor.selectTrack(videoTrack)
             extractor.seekTo(requestedStartUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
