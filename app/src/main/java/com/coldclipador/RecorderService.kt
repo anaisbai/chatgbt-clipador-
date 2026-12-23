@@ -40,6 +40,8 @@ class RecorderService : Service() {
     private var internalAudioFile: File? = null
     private var display: VirtualDisplay? = null
     private var outputFile: File? = null
+    // Gravação manual finalizada, aguardando salvar ou excluir pela bolinha.
+    private var pendingManualFile: File? = null
     private var paused = false
     private var isRecordingStarted = false
     private var clipMode = CLIP_MANUAL
@@ -396,7 +398,11 @@ class RecorderService : Service() {
                 contentDescription = "Controles de gravação"
                 setOnClickListener {
                     if (clipMode == CLIP_MANUAL && !isRecordingStarted) {
-                        startManualRecording()
+                        if (pendingManualFile != null) {
+                            overlayControls?.visibility = View.VISIBLE
+                        } else {
+                            startManualRecording()
+                        }
                     } else if (clipMode == CLIP_30_SECONDS) {
                         saveRollingClip()
                     } else {
@@ -430,14 +436,24 @@ class RecorderService : Service() {
                 }
             }
             val stop = Button(this).apply {
-                text = "Parar e salvar"
+                text = "Parar"
                 setOnClickListener {
                     if (clipMode == CLIP_MANUAL) stopAndSaveManualTake() else stopRecording()
                 }
             }
+            val saveTake = Button(this).apply {
+                text = "SALVAR gravação"
+                setOnClickListener { savePendingManualTake() }
+            }
+            val deleteTake = Button(this).apply {
+                text = "EXCLUIR gravação"
+                setOnClickListener { discardPendingManualTake() }
+            }
             if (clipMode == CLIP_MANUAL) {
                 controls.addView(pause)
                 controls.addView(stop)
+                controls.addView(saveTake)
+                controls.addView(deleteTake)
             }
             val bubbleSize = (56 * resources.displayMetrics.density).toInt()
             root.addView(bubble, LinearLayout.LayoutParams(bubbleSize, bubbleSize))
@@ -616,14 +632,14 @@ class RecorderService : Service() {
                     }
                 }
             }
-            val saved = outputFile?.let { publishToGallery(it) } ?: false
-            Toast.makeText(
-                this,
-                if (saved) "Gravação salva. Toque em REC para gravar novamente."
-                else "Não foi possível salvar a gravação.",
-                Toast.LENGTH_LONG
-            ).show()
+            pendingManualFile = outputFile?.takeIf { it.exists() && it.length() > 0L }
+            if (pendingManualFile != null) {
+                Toast.makeText(this, "Gravação parada. Escolha SALVAR ou EXCLUIR na bolinha flutuante.", Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(this, "A gravação não gerou um arquivo válido.", Toast.LENGTH_LONG).show()
+            }
         }
+        internalAudioFile?.delete()
         internalAudioFile = null
         manualAudioShiftUs = 0L
         paused = false
@@ -638,8 +654,8 @@ class RecorderService : Service() {
             recorder = nextRecorder
             overlayTimer?.text = "00:00"
             updateOverlayPauseButton()
-            overlayControls?.visibility = View.GONE
-            updateNotification("Pronto • toque em REC para começar")
+            overlayControls?.visibility = if (pendingManualFile != null) View.VISIBLE else View.GONE
+            updateNotification(if (pendingManualFile != null) "Gravação aguardando: SALVAR ou EXCLUIR na bolinha" else "Pronto • toque em REC para começar")
             getSharedPreferences("recording", MODE_PRIVATE).edit()
                 .putString("last_output_path", if (recoveryEnabled) nextFile.absolutePath else null)
                 .putBoolean("recording_was_active", recoveryEnabled).apply()
@@ -649,8 +665,45 @@ class RecorderService : Service() {
         }
     }
 
+    private fun savePendingManualTake() {
+        val file = pendingManualFile ?: run {
+            Toast.makeText(this, "Não há gravação aguardando para salvar.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val saved = publishToGallery(file)
+        if (saved) {
+            pendingManualFile = null
+            overlayControls?.visibility = View.GONE
+            Toast.makeText(this, "Gravação salva na galeria.", Toast.LENGTH_SHORT).show()
+            updateNotification("Gravação salva • toque em REC para gravar novamente")
+        } else {
+            Toast.makeText(this, "Não foi possível salvar. O arquivo continua aguardando.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun discardPendingManualTake() {
+        val file = pendingManualFile ?: run {
+            Toast.makeText(this, "Não há gravação aguardando para excluir.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val deleted = !file.exists() || file.delete()
+        if (deleted) {
+            pendingManualFile = null
+            overlayControls?.visibility = View.GONE
+            Toast.makeText(this, "Gravação excluída.", Toast.LENGTH_SHORT).show()
+            updateNotification("Gravação descartada • toque em REC para gravar novamente")
+        } else {
+            Toast.makeText(this, "Não foi possível excluir o arquivo.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun startManualRecording() {
         if (clipMode != CLIP_MANUAL || isRecordingStarted || recorder == null) return
+        if (pendingManualFile != null) {
+            Toast.makeText(this, "Salve ou exclua a gravação anterior antes de começar outra.", Toast.LENGTH_LONG).show()
+            overlayControls?.visibility = View.VISIBLE
+            return
+        }
         try {
             var audioStartNs = 0L
             if (selectedAudioMode == AUDIO_INTERNAL && projection != null) {
