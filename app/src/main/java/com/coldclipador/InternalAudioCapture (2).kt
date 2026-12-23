@@ -78,7 +78,7 @@ class InternalAudioCapture(
         try {
             val codecFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, 2)
             codecFormat.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-            codecFormat.setInteger(MediaFormat.KEY_BIT_RATE, 128000)
+            codecFormat.setInteger(MediaFormat.KEY_BIT_RATE, 160000)
             codecFormat.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
             codec.configure(codecFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
 
