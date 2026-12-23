@@ -86,6 +86,8 @@ class RecorderService : Service() {
     private var videoBitrate = 5_000_000
     private var outputDirectory: File? = null
     private val rollingSegments = java.util.concurrent.CopyOnWriteArrayList<File>()
+    private val pendingClipAudioFiles = java.util.concurrent.ConcurrentLinkedQueue<File>()
+    private val rollingFilesInUse = java.util.concurrent.ConcurrentHashMap.newKeySet<File>()
     private var rollingSequence = 0L
     private var pendingSaves = 0
     private val saveExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -748,8 +750,65 @@ class RecorderService : Service() {
         }
         target.onSegmentStarted = { started ->
             rollingSegments.add(started)
+
+            // O segmento anterior já foi fechado neste ponto. Se havia um toque
+            // aguardando, ele usa somente arquivos completos e deixa o encoder rodando.
+            val audioForClip = pendingClipAudioFiles.poll()
+            if (audioForClip != null) {
+                val snapshot = rollingSegments.filter {
+                    it != started && it.exists() && it.length() > 0L
+                }.toList()
+                rollingFilesInUse.addAll(snapshot)
+                pendingSaves++
+                saveRollingClipSnapshot(snapshot, audioForClip)
+            }
+
             if (clipMode != CLIP_BOTH) {
-                while (rollingSegments.size > 8) rollingSegments.removeAt(0).delete()
+                while (rollingSegments.size > 8) {
+                    val removable = rollingSegments.firstOrNull { !rollingFilesInUse.contains(it) } ?: break
+                    rollingSegments.remove(removable)
+                    removable.delete()
+                }
+            }
+        }
+    }
+
+    /** Monta o clipe em segundo plano usando segmentos fechados, sem parar o gravador. */
+    private fun saveRollingClipSnapshot(segments: List<File>, audioForClip: File) {
+        saveExecutor.execute {
+            val full = File(outputDirectory ?: filesDir, "rolling_full_${System.currentTimeMillis()}.mp4")
+            val clip = File(outputDirectory ?: filesDir, "coldclip_${System.currentTimeMillis()}.mp4")
+            var saved = false
+            var errorMessage: String? = null
+            try {
+                check(segments.isNotEmpty()) { "O buffer ainda está começando. Tente novamente em alguns instantes." }
+                Mp4SegmentMerger.merge(segments, full)
+                if (selectedAudioMode == AUDIO_INTERNAL) {
+                    check(audioForClip.exists() && audioForClip.length() > 0L) {
+                        "A captura de áudio interno ainda não tem dados suficientes."
+                    }
+                    Mp4AudioMuxer.merge(full, audioForClip, 30_000_000L)
+                }
+                Mp4ClipTrimmer.trimLastWindow(full, clip, 30_000_000L)
+                saved = publishToGallery(clip)
+                if (!saved) errorMessage = "Não foi possível salvar o clipe na galeria."
+            } catch (error: Exception) {
+                errorMessage = error.message ?: "Falha ao montar o clipe."
+            } finally {
+                full.delete()
+                clip.delete()
+                audioForClip.delete()
+                rollingFilesInUse.removeAll(segments.toSet())
+                mainHandler.post {
+                    pendingSaves = (pendingSaves - 1).coerceAtLeast(0)
+                    showClipResult(saved)
+                    if (!saved) Toast.makeText(
+                        this,
+                        "Falha ao salvar clipe: ${errorMessage ?: "erro desconhecido"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    updateNotification("Buffer contínuo • toque em CLIP para salvar")
+                }
             }
         }
     }
@@ -764,93 +823,31 @@ class RecorderService : Service() {
             showClipResult(false)
             return
         }
-        pendingSaves++
         try {
-            // Marca o fim do áudio no MESMO instante em que o vídeo termina.
-            val audioEndUs = if (selectedAudioMode == AUDIO_INTERNAL) {
-                internalAudioCapture?.nowUs()
+            val audioFile = File(
+                outputDirectory ?: filesDir,
+                "coldclip_audio_clip_${System.currentTimeMillis()}.m4a"
+            )
+            if (selectedAudioMode == AUDIO_INTERNAL) {
+                val audioEndUs = internalAudioCapture?.nowUs()
                     ?: throw IllegalStateException("A captura de áudio interno ainda não está pronta.")
-            } else 0L
-            try { recorder?.stop() } catch (_: Exception) { }
-            try { recorder?.release() } catch (_: Exception) { }
-            recorder = null
-            isRecordingStarted = false
-            val audioForClip = if (selectedAudioMode == AUDIO_INTERNAL) {
-                File(outputDirectory ?: filesDir, "coldclip_audio_clip_${System.currentTimeMillis()}.m4a").also {
-                    internalAudioCapture?.exportRecent(it, 30_000_000L, audioEndUs)
-                }
-            } else null
-
-            val segments = rollingSegments.filter { it.exists() && it.length() > 0L }.toList()
-            // Reinicia o vídeo; a captura de áudio permanece ativa no buffer circular.
-            val nextFile = File(outputDirectory ?: filesDir, "coldclip_${System.currentTimeMillis()}.mp4")
-            val nextRecorder = createPreparedRecorder(nextFile, rolling = true)
-            configureRollingRecorder(nextRecorder, nextFile)
-            display?.setSurface(nextRecorder.surface)
-            nextRecorder.start()
-            outputFile = nextFile
-            recorder = nextRecorder
-            isRecordingStarted = true
-            recordingStartedAt = SystemClock.elapsedRealtime()
-            if (clipMode != CLIP_BOTH) {
-                rollingSegments.clear()
-                rollingSegments.add(nextFile)
+                internalAudioCapture?.exportRecent(audioFile, 30_000_000L, audioEndUs)
+            } else {
+                audioFile.createNewFile()
             }
-            if (clipMode != CLIP_BOTH) internalAudioFile = null
-            overlayTimer?.text = "00:00"
+
+            pendingClipAudioFiles.add(audioFile)
+            setBubble("...", Color.rgb(111, 76, 180))
+            // A troca ocorre no próximo keyframe: não para nem reinicia a captura.
+            recorder?.requestSegmentRotation()
             updateNotification("Buffer contínuo • preparando clipe")
-            getSharedPreferences("recording", MODE_PRIVATE).edit()
-                .putString("last_output_path", if (recoveryEnabled) nextFile.absolutePath else null)
-                .putBoolean("recording_was_active", recoveryEnabled).apply()
-
-            saveExecutor.execute {
-                val full = File(outputDirectory ?: filesDir, "rolling_full_${System.currentTimeMillis()}.mp4")
-                val clip = File(outputDirectory ?: filesDir, "coldclip_${System.currentTimeMillis()}.mp4")
-                var saved = false
-                var errorMessage: String? = null
-                try {
-                    check(segments.isNotEmpty()) { "O buffer ainda não tem segmentos gravados." }
-                    Mp4SegmentMerger.merge(segments, full)
-                    if (selectedAudioMode == AUDIO_INTERNAL) {
-                        val audioTarget = audioForClip
-                            ?: throw IllegalStateException("Arquivo temporário de áudio não foi preparado.")
-                        check(audioTarget.exists() && audioTarget.length() > 0L) {
-                            "A captura de áudio interno não gerou dados nos últimos 30 segundos."
-                        }
-                        android.util.Log.i("ColdClip", "CLIP: áudio do buffer=" + audioTarget.length() + " bytes")
-                        Mp4AudioMuxer.merge(full, audioTarget, 30_000_000L)
-                    }
-                    Mp4ClipTrimmer.trimLastWindow(full, clip, 30_000_000L)
-                    saved = publishToGallery(clip)
-                    if (!saved) errorMessage = "Não foi possível salvar o clipe na galeria."
-                } catch (error: Exception) {
-                    errorMessage = error.message ?: "Falha ao montar o clipe."
-                } finally {
-                    full.delete()
-                    if (clipMode != CLIP_BOTH) segments.forEach { it.delete() }
-                    audioForClip?.delete()
-                    mainHandler.post {
-                        pendingSaves--
-                        showClipResult(saved)
-                        if (!saved) Toast.makeText(
-                            this,
-                            "Falha ao salvar clipe: ${errorMessage ?: "erro desconhecido"}",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        updateNotification("Buffer contínuo • toque em CLIP para salvar")
-                        if (selectedAudioMode == AUDIO_INTERNAL &&
-                            (internalAudioCapture == null || !internalAudioCapture!!.isHealthy())) {
-                            startInternalAudioSafely(outputDirectory)
-                        }
-                    }
-                }
-            }
         } catch (error: Exception) {
-            pendingSaves--
+            Toast.makeText(
+                this,
+                "Não foi possível preparar o clipe: ${error.message ?: "erro desconhecido"}",
+                Toast.LENGTH_LONG
+            ).show()
             showClipResult(false)
-            Toast.makeText(this, "Erro ao continuar o buffer: ${error.message ?: "falha desconhecida"}", Toast.LENGTH_LONG).show()
-            updateNotification("Erro no buffer. A captura foi encerrada.")
-            stopRecording()
         }
     }
 
