@@ -383,14 +383,16 @@ class RecorderService : Service() {
         }
         try {
             val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+            val density = resources.displayMetrics.density
             val root = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(8, 8, 8, 8)
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding((6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt())
                 setBackgroundColor(Color.argb(210, 25, 25, 25))
             }
             val bubble = TextView(this).apply {
                 text = if (clipMode == CLIP_MANUAL) "REC" else "CLIP"
-                textSize = 16f
+                textSize = 12f
                 gravity = Gravity.CENTER
                 setTextColor(Color.WHITE)
                 background = GradientDrawable().apply {
@@ -425,8 +427,22 @@ class RecorderService : Service() {
                 orientation = LinearLayout.VERTICAL
                 visibility = View.GONE
             }
+            val buttonWidth = (96 * density).toInt()
+            val buttonHeight = (36 * density).toInt()
+            val buttonParams = LinearLayout.LayoutParams(buttonWidth, buttonHeight).apply {
+                topMargin = (2 * density).toInt()
+                bottomMargin = (2 * density).toInt()
+            }
             val pause = Button(this).apply {
                 text = "Pausar"
+                textSize = 12f
+                isAllCaps = false
+                gravity = Gravity.CENTER
+                maxLines = 1
+                includeFontPadding = false
+                setPadding((4 * density).toInt(), 0, (4 * density).toInt(), 0)
+                minHeight = 0
+                minimumHeight = 0
                 setOnClickListener {
                     if (paused) resumeRecording() else pauseRecording()
                     updateOverlayPauseButton()
@@ -434,20 +450,36 @@ class RecorderService : Service() {
             }
             val stop = Button(this).apply {
                 text = "Parar"
+                textSize = 12f
+                isAllCaps = false
+                gravity = Gravity.CENTER
+                maxLines = 1
+                includeFontPadding = false
+                setPadding((4 * density).toInt(), 0, (4 * density).toInt(), 0)
+                minHeight = 0
+                minimumHeight = 0
                 setOnClickListener {
                     if (clipMode == CLIP_MANUAL) stopAndSaveManualTake() else stopRecording()
                 }
             }
             val deleteTake = Button(this).apply {
                 text = "Excluir"
+                textSize = 12f
+                isAllCaps = false
+                gravity = Gravity.CENTER
+                maxLines = 1
+                includeFontPadding = false
+                setPadding((4 * density).toInt(), 0, (4 * density).toInt(), 0)
+                minHeight = 0
+                minimumHeight = 0
                 setOnClickListener { discardCurrentManualTake() }
             }
             if (clipMode == CLIP_MANUAL) {
-                controls.addView(pause)
-                controls.addView(stop)
-                controls.addView(deleteTake)
+                controls.addView(pause, buttonParams)
+                controls.addView(stop, buttonParams)
+                controls.addView(deleteTake, buttonParams)
             }
-            val bubbleSize = (56 * resources.displayMetrics.density).toInt()
+            val bubbleSize = (40 * density).toInt()
             root.addView(bubble, LinearLayout.LayoutParams(bubbleSize, bubbleSize))
             root.addView(timer)
             if (clipMode == CLIP_MANUAL) root.addView(controls)
