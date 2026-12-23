@@ -59,6 +59,7 @@ class ScreenRecorder(
     @Volatile private var stopped = false
     @Volatile private var released = false
     @Volatile private var paused = false
+    @Volatile private var rotationRequested = false
     @Volatile private var startNs = 0L
     @Volatile private var pausedNs = 0L
     private var pauseStartNs = 0L
@@ -83,6 +84,11 @@ class ScreenRecorder(
     private val pendingAudio = java.util.ArrayDeque<Sample>()
 
     private fun clockUs(): Long = (System.nanoTime() - startNs - pausedNs) / 1000L
+
+    /** Solicita fechar o segmento atual no próximo keyframe, sem parar o encoder. */
+    fun requestSegmentRotation() {
+        rotationRequested = true
+    }
 
     fun prepare() {
         try {
@@ -445,7 +451,8 @@ class ScreenRecorder(
         val segmentAgeUs = if (fileStartUs >= 0L) sample.ptsUs - fileStartUs else 0L
         val reachedByteLimit = maxFileBytes > 0L && fileBytes >= maxFileBytes
         val reachedTimeLimit = maxFileBytes > 0L && segmentAgeUs >= 5_000_000L
-        if (isKey && provider != null && (reachedByteLimit || reachedTimeLimit)) {
+        if (isKey && provider != null && (rotationRequested || reachedByteLimit || reachedTimeLimit)) {
+            rotationRequested = false
             closeMuxer()
             file = provider()
             openMuxer(videoFormat!!, sample.ptsUs)
