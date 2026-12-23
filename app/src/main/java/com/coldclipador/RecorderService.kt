@@ -441,18 +441,13 @@ class RecorderService : Service() {
                     if (clipMode == CLIP_MANUAL) stopAndSaveManualTake() else stopRecording()
                 }
             }
-            val saveTake = Button(this).apply {
-                text = "SALVAR gravação"
-                setOnClickListener { savePendingManualTake() }
-            }
             val deleteTake = Button(this).apply {
-                text = "EXCLUIR gravação"
-                setOnClickListener { discardPendingManualTake() }
+                text = "Excluir"
+                setOnClickListener { discardCurrentManualTake() }
             }
             if (clipMode == CLIP_MANUAL) {
                 controls.addView(pause)
                 controls.addView(stop)
-                controls.addView(saveTake)
                 controls.addView(deleteTake)
             }
             val bubbleSize = (56 * resources.displayMetrics.density).toInt()
@@ -532,6 +527,9 @@ class RecorderService : Service() {
         if (controls.childCount > 0 && controls.getChildAt(0) is Button) {
             (controls.getChildAt(0) as Button).text = if (paused) "Continuar" else "Pausar"
         }
+        if (controls.childCount > 1 && controls.getChildAt(1) is Button) {
+            (controls.getChildAt(1) as Button).text = if (paused) "Parar e salvar" else "Parar"
+        }
     }
 
     private fun removeFloatingControls() {
@@ -605,47 +603,55 @@ class RecorderService : Service() {
      * ativas, preparando um novo arquivo para a próxima gravação.
      */
     private fun stopAndSaveManualTake() {
-        if (clipMode != CLIP_MANUAL || recorder == null) return
+        finishManualTake(saveToGallery = true)
+    }
+
+    /** Exclui a tomada atual sem publicá-la e deixa o REC pronto para outra. */
+    private fun discardCurrentManualTake() {
+        finishManualTake(saveToGallery = false)
+    }
+
+    private fun finishManualTake(saveToGallery: Boolean) {
+        if (clipMode != CLIP_MANUAL || recorder == null || !isRecordingStarted) return
         timerRunnable?.let { mainHandler.removeCallbacks(it) }
         timerRunnable = null
-        val hadRecording = isRecordingStarted
-        try { internalAudioCapture?.stop() } catch (e: Exception) {
-            android.util.Log.e("ColdClip", "Falha ao finalizar captura de áudio interno (Manual)", e)
+        val finishedVideo = outputFile
+        val finishedAudio = internalAudioFile
+        try { internalAudioCapture?.stop() } catch (error: Exception) {
+            android.util.Log.e("ColdClip", "Falha ao finalizar áudio manual", error)
         }
         internalAudioCapture = null
-        try {
-            if (hadRecording) recorder?.stop()
-        } catch (_: Exception) { }
+        try { recorder?.stop() } catch (_: Exception) { }
         try { recorder?.release() } catch (_: Exception) { }
         recorder = null
-        if (hadRecording) {
-            internalAudioFile?.let { audio ->
-                val video = outputFile
-                android.util.Log.i("ColdClip", "Manual: áudio=" + audio.length() + " bytes; vídeo=" + (video?.length() ?: 0L) + " bytes")
+
+        if (saveToGallery && finishedVideo != null && finishedVideo.exists() && finishedVideo.length() > 0L) {
+            if (finishedAudio != null && finishedAudio.exists() && finishedAudio.length() > 0L) {
                 try {
-                    if (video != null) Mp4AudioMuxer.merge(video, audio, 0L, manualAudioShiftUs)
-                } catch (e: Exception) {
-                    android.util.Log.e("ColdClip", "Falha no merge de áudio (Manual)", e)
-                    mainHandler.post {
-                        Toast.makeText(this, "Falha ao juntar áudio: " + (e.message ?: "erro desconhecido"), Toast.LENGTH_LONG).show()
-                        updateNotification("Falha ao juntar áudio interno")
-                    }
+                    Mp4AudioMuxer.merge(finishedVideo, finishedAudio, 0L, manualAudioShiftUs)
+                } catch (error: Exception) {
+                    android.util.Log.e("ColdClip", "Falha ao juntar áudio manual", error)
+                    Toast.makeText(this, "Vídeo salvo sem a faixa de áudio: ${error.message ?: "erro"}", Toast.LENGTH_LONG).show()
                 }
             }
-            pendingManualFile = outputFile?.takeIf { it.exists() && it.length() > 0L }
-            if (pendingManualFile != null) {
-                Toast.makeText(this, "Gravação parada. Escolha SALVAR ou EXCLUIR na bolinha flutuante.", Toast.LENGTH_LONG).show()
-            } else {
-                Toast.makeText(this, "A gravação não gerou um arquivo válido.", Toast.LENGTH_LONG).show()
-            }
+            val saved = publishToGallery(finishedVideo)
+            Toast.makeText(
+                this,
+                if (saved) "Gravação salva na galeria." else "Não foi possível salvar a gravação.",
+                Toast.LENGTH_LONG
+            ).show()
+        } else {
+            finishedVideo?.delete()
+            Toast.makeText(this, "Gravação excluída. Toque em REC para começar outra.", Toast.LENGTH_SHORT).show()
         }
-        internalAudioFile?.delete()
+        finishedAudio?.delete()
         internalAudioFile = null
         manualAudioShiftUs = 0L
         paused = false
         isRecordingStarted = false
         pausedDuration = 0L
         pauseStartedAt = 0L
+
         try {
             val nextFile = File(outputDirectory ?: filesDir, "coldclip_${System.currentTimeMillis()}.mp4")
             val nextRecorder = createPreparedRecorder(nextFile)
@@ -653,14 +659,14 @@ class RecorderService : Service() {
             outputFile = nextFile
             recorder = nextRecorder
             overlayTimer?.text = "00:00"
+            overlayControls?.visibility = View.GONE
             updateOverlayPauseButton()
-            overlayControls?.visibility = if (pendingManualFile != null) View.VISIBLE else View.GONE
-            updateNotification(if (pendingManualFile != null) "Gravação aguardando: SALVAR ou EXCLUIR na bolinha" else "Pronto • toque em REC para começar")
+            updateNotification("Pronto • toque em REC para começar")
             getSharedPreferences("recording", MODE_PRIVATE).edit()
                 .putString("last_output_path", if (recoveryEnabled) nextFile.absolutePath else null)
                 .putBoolean("recording_was_active", recoveryEnabled).apply()
-        } catch (_: Exception) {
-            Toast.makeText(this, "Não foi possível preparar a próxima gravação.", Toast.LENGTH_LONG).show()
+        } catch (error: Exception) {
+            Toast.makeText(this, "Não foi possível preparar a próxima gravação: ${error.message ?: "erro"}", Toast.LENGTH_LONG).show()
             stopRecording()
         }
     }
