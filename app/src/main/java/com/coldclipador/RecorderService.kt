@@ -428,13 +428,8 @@ class RecorderService : Service() {
             val pause = Button(this).apply {
                 text = "Pausar"
                 setOnClickListener {
-                    if (paused) {
-                        resumeRecording()
-                        text = "Pausar"
-                    } else {
-                        pauseRecording()
-                        text = "Continuar"
-                    }
+                    if (paused) resumeRecording() else pauseRecording()
+                    updateOverlayPauseButton()
                 }
             }
             val stop = Button(this).apply {
