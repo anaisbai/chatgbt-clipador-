@@ -90,7 +90,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             var resolution by remember { mutableStateOf(prefs.getString("resolution", "720p") ?: "720p") }
             var fps by remember { mutableIntStateOf(prefs.getInt("fps", 60)) }
-            var bitrate by remember { mutableIntStateOf(prefs.getInt("bitrate", 6)) }
+            var bitrate by remember { mutableIntStateOf(prefs.getInt("bitrate", 6).coerceIn(2, 8)) }
+            var savedVideos by remember { mutableStateOf(emptyList<GalleryVideo>()) }
+            var showLibrary by remember { mutableStateOf(false) }
+            var pendingDelete by remember { mutableStateOf<GalleryVideo?>(null) }
             var lowPower by remember { mutableStateOf(prefs.getBoolean("low_power", false)) }
             var tempWarning by remember { mutableStateOf(prefs.getBoolean("temp_warning", true)) }
             var recovery by remember { mutableStateOf(prefs.getBoolean("recovery", true)) }
@@ -125,16 +128,23 @@ class MainActivity : ComponentActivity() {
                                 ) { fps = value; prefs.edit().putInt("fps", value).apply() }
                             }
                         }
-                        Text("Escolha o Bitrate de vídeo", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFFB54CFF))
-                        Text("$bitrate Mbps", style = MaterialTheme.typography.titleMedium, color = Color(0xFFB54CFF))
-                        Slider(
-                            value = bitrate.toFloat(),
-                            onValueChange = { bitrate = it.toInt() },
-                            onValueChangeFinished = { prefs.edit().putInt("bitrate", bitrate).apply() },
-                            valueRange = 4f..100f,
-                            steps = 95
-                        )
-                        Text("Faixa disponível: 4 a 100 Mbps", style = MaterialTheme.typography.bodySmall)
+                        Text("Bitrate do vídeo", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFFB54CFF))
+                        Text("$bitrate Mbps (${bitrate * 1000} Kbps)", style = MaterialTheme.typography.titleMedium, color = Color(0xFFB54CFF))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            listOf(2, 4, 6, 8).forEach { value ->
+                                NeonChoiceCard(
+                                    title = "$value Mbps",
+                                    subtitle = "${value * 1000} Kbps",
+                                    selected = bitrate == value,
+                                    modifier = Modifier.weight(1f),
+                                    compact = true
+                                ) {
+                                    bitrate = value
+                                    prefs.edit().putInt("bitrate", value).apply()
+                                }
+                            }
+                        }
+                        Text("Opções disponíveis: 2.000, 4.000, 6.000 ou 8.000 Kbps. Padrão: 6.000 Kbps.", style = MaterialTheme.typography.bodySmall)
                         Text("Modo de clipagem")
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             RadioButton(selected = clipMode == RecorderService.CLIP_MANUAL, onClick = {
@@ -254,6 +264,48 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         OutlinedButton(onClick = {
+                            savedVideos = loadSavedVideos()
+                            showLibrary = !showLibrary
+                        }, modifier = Modifier.fillMaxWidth()) { Text(if (showLibrary) "Ocultar meus clipes" else "Meus clipes e gravações (limite de 100)") }
+                        if (showLibrary) {
+                            Text("Meus vídeos salvos", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            OutlinedButton(onClick = { savedVideos = loadSavedVideos() }, modifier = Modifier.fillMaxWidth()) { Text("Atualizar lista") }
+                            if (savedVideos.isEmpty()) {
+                                Text("Nenhum clipe ou gravação do Cold Clipador encontrado.")
+                            } else {
+                                savedVideos.forEach { video ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(video.name, style = MaterialTheme.typography.bodyMedium)
+                                            Text(video.sizeLabel, style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        TextButton(onClick = { pendingDelete = video }) { Text("Excluir") }
+                                    }
+                                    HorizontalDivider()
+                                }
+                            }
+                        }
+                        pendingDelete?.let { video ->
+                            AlertDialog(
+                                onDismissRequest = { pendingDelete = null },
+                                title = { Text("Excluir vídeo?") },
+                                text = { Text("O arquivo ${video.name} será removido da galeria. Essa ação não pode ser desfeita.") },
+                                confirmButton = {
+                                    TextButton(onClick = {
+                                        try {
+                                            contentResolver.delete(video.uri, null, null)
+                                            savedVideos = loadSavedVideos()
+                                            Toast.makeText(this@MainActivity, "Vídeo excluído.", Toast.LENGTH_SHORT).show()
+                                        } catch (error: Exception) {
+                                            Toast.makeText(this@MainActivity, "Não foi possível excluir: ${error.message}", Toast.LENGTH_LONG).show()
+                                        }
+                                        pendingDelete = null
+                                    }) { Text("Excluir") }
+                                },
+                                dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancelar") } }
+                            )
+                        }
+                        OutlinedButton(onClick = {
                             sendRecorderAction(RecorderService.ACTION_STOP_ALL)
                             prefs.edit().clear().apply()
                             resolution = "720p"
@@ -280,6 +332,24 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun loadSavedVideos(): List<GalleryVideo> {
+        val videos = mutableListOf<GalleryVideo>()
+        val projection = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME, MediaStore.Video.Media.SIZE)
+        val selection = "${MediaStore.Video.Media.DISPLAY_NAME} LIKE ? OR ${MediaStore.Video.Media.DISPLAY_NAME} LIKE ?"
+        val args = arrayOf("coldclip%", "ColdClipador%")
+        contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, projection, selection, args, "${MediaStore.Video.Media.DATE_ADDED} DESC")?.use { cursor ->
+            val idIndex = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+            val nameIndex = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
+            val sizeIndex = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
+            while (cursor.moveToNext()) {
+                val uri = android.content.ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cursor.getLong(idIndex))
+                val sizeMb = cursor.getLong(sizeIndex).coerceAtLeast(0L) / (1024.0 * 1024.0)
+                videos.add(GalleryVideo(uri, cursor.getString(nameIndex) ?: "Vídeo", String.format(java.util.Locale.getDefault(), "%.1f MB", sizeMb)))
+            }
+        }
+        return videos
     }
 
     private fun recoverLastSessionIfPossible() {
@@ -388,6 +458,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+
+private data class GalleryVideo(val uri: Uri, val name: String, val sizeLabel: String)
 
 @Composable
 private fun NeonChoiceCard(
