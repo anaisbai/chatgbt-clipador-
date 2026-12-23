@@ -721,6 +721,8 @@ class RecorderService : Service() {
             manualAudioShiftUs = if (audioStartNs != 0L) (audioStartNs - videoStartNs) / 1000L else 0L
             isRecordingStarted = true
             paused = false
+            overlayControls?.visibility = View.VISIBLE
+            updateOverlayPauseButton()
             recordingStartedAt = SystemClock.elapsedRealtime()
             pausedDuration = 0L
             pauseStartedAt = 0L
