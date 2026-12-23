@@ -150,7 +150,7 @@ class ScreenRecorder(
         check(record.state == AudioRecord.STATE_INITIALIZED) { "Não foi possível abrir o microfone." }
         val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, rate, 1)
         format.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-        format.setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
+        format.setInteger(MediaFormat.KEY_BIT_RATE, 160_000)
         format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
         val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
         audioCodec = codec
