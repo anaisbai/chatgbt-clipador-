@@ -428,19 +428,22 @@ class RecorderService : Service() {
                 visibility = View.GONE
             }
             val buttonWidth = (96 * density).toInt()
-            val buttonHeight = (36 * density).toInt()
+            val buttonHeight = (32 * density).toInt()
             val buttonParams = LinearLayout.LayoutParams(buttonWidth, buttonHeight).apply {
-                topMargin = (2 * density).toInt()
-                bottomMargin = (2 * density).toInt()
+                topMargin = (1 * density).toInt()
+                bottomMargin = (1 * density).toInt()
             }
             val pause = Button(this).apply {
                 text = "Pausar"
-                textSize = 12f
+                textSize = 11f
                 isAllCaps = false
                 gravity = Gravity.CENTER
+                textAlignment = View.TEXT_ALIGNMENT_CENTER
                 maxLines = 1
                 includeFontPadding = false
-                setPadding((4 * density).toInt(), 0, (4 * density).toInt(), 0)
+                setPadding(0, 0, 0, 0)
+                minWidth = 0
+                minimumWidth = 0
                 minHeight = 0
                 minimumHeight = 0
                 setOnClickListener {
@@ -450,12 +453,15 @@ class RecorderService : Service() {
             }
             val stop = Button(this).apply {
                 text = "Parar"
-                textSize = 12f
+                textSize = 11f
                 isAllCaps = false
                 gravity = Gravity.CENTER
+                textAlignment = View.TEXT_ALIGNMENT_CENTER
                 maxLines = 1
                 includeFontPadding = false
-                setPadding((4 * density).toInt(), 0, (4 * density).toInt(), 0)
+                setPadding(0, 0, 0, 0)
+                minWidth = 0
+                minimumWidth = 0
                 minHeight = 0
                 minimumHeight = 0
                 setOnClickListener {
@@ -464,12 +470,15 @@ class RecorderService : Service() {
             }
             val deleteTake = Button(this).apply {
                 text = "Excluir"
-                textSize = 12f
+                textSize = 11f
                 isAllCaps = false
                 gravity = Gravity.CENTER
+                textAlignment = View.TEXT_ALIGNMENT_CENTER
                 maxLines = 1
                 includeFontPadding = false
-                setPadding((4 * density).toInt(), 0, (4 * density).toInt(), 0)
+                setPadding(0, 0, 0, 0)
+                minWidth = 0
+                minimumWidth = 0
                 minHeight = 0
                 minimumHeight = 0
                 setOnClickListener { discardCurrentManualTake() }
