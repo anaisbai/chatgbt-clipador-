@@ -385,31 +385,15 @@ class MainActivity : ComponentActivity() {
         Toast.makeText(this, if (recovered) "Uma gravação interrompida foi recuperada na galeria." else "Uma gravação foi interrompida. O arquivo temporário foi preservado, mas pode estar incompleto.", Toast.LENGTH_LONG).show()
     }
 
-    // Confere o controle remoto antes de solicitar a captura de tela.
-    private var supabaseCheckInProgress = false
+    // A tela inicial abre normalmente. O bloqueio remoto é aplicado pelo
+    // RecorderService, que consulta o Supabase a cada 5 segundos durante a captura.
     private fun startCaptureWithPermissions() {
-        if (supabaseCheckInProgress) return
-        supabaseCheckInProgress = true
-        Thread {
-            val active = SupabaseAppControl.isAppActive(this)
-            runOnUiThread {
-                supabaseCheckInProgress = false
-                if (active != true) {
-                    Toast.makeText(
-                        this,
-                        "Gravador bloqueado: verifique o status Active no Supabase e a conexão.",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    return@runOnUiThread
-                }
-                if (requestedAudio != RecorderService.AUDIO_NONE &&
-                    checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                } else {
-                    requestOverlayPermission()
-                }
-            }
-        }.start()
+        if (requestedAudio != RecorderService.AUDIO_NONE &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        } else {
+            requestOverlayPermission()
+        }
     }
 
     private fun requestOverlayPermission() {
