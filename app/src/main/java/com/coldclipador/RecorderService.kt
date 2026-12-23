@@ -437,11 +437,11 @@ class RecorderService : Service() {
                 text = "Pausar"
                 textSize = 11f
                 isAllCaps = false
-                gravity = Gravity.CENTER
-                textAlignment = View.TEXT_ALIGNMENT_CENTER
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
                 maxLines = 1
                 includeFontPadding = false
-                setPadding(0, 0, 0, 0)
+                setPadding((10 * density).toInt(), 0, (4 * density).toInt(), 0)
                 minWidth = 0
                 minimumWidth = 0
                 minHeight = 0
@@ -455,11 +455,11 @@ class RecorderService : Service() {
                 text = "Parar"
                 textSize = 11f
                 isAllCaps = false
-                gravity = Gravity.CENTER
-                textAlignment = View.TEXT_ALIGNMENT_CENTER
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
                 maxLines = 1
                 includeFontPadding = false
-                setPadding(0, 0, 0, 0)
+                setPadding((10 * density).toInt(), 0, (4 * density).toInt(), 0)
                 minWidth = 0
                 minimumWidth = 0
                 minHeight = 0
@@ -472,11 +472,11 @@ class RecorderService : Service() {
                 text = "Excluir"
                 textSize = 11f
                 isAllCaps = false
-                gravity = Gravity.CENTER
-                textAlignment = View.TEXT_ALIGNMENT_CENTER
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
                 maxLines = 1
                 includeFontPadding = false
-                setPadding(0, 0, 0, 0)
+                setPadding((10 * density).toInt(), 0, (4 * density).toInt(), 0)
                 minWidth = 0
                 minimumWidth = 0
                 minHeight = 0
