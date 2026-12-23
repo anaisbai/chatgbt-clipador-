@@ -135,7 +135,7 @@ class RecorderService : Service() {
             recoveryEnabled = config.getBooleanExtra(EXTRA_RECOVERY, true)
             val effectiveHeight = if (lowPower) minOf(requestedHeight, 720) else requestedHeight
             val effectiveFps = if (lowPower) minOf(requestedFps, 30) else requestedFps
-            val effectiveBitrate = requestedBitrate.coerceIn(4, 100)
+            val effectiveBitrate = requestedBitrate.coerceIn(2, 8)
 
             // Sempre grava em paisagem; 720p/1080p é o lado menor
             val longSide = maxOf(metrics.widthPixels, metrics.heightPixels)
@@ -905,6 +905,7 @@ class RecorderService : Service() {
     private fun publishToGallery(file: File): Boolean {
         if (!file.exists() || file.length() == 0L) return false
         try {
+            enforceSavedVideoLimit()
             val values = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
@@ -917,6 +918,33 @@ class RecorderService : Service() {
             updateNotification("Vídeo salvo na galeria")
             return true
         } catch (_: Exception) { return false }
+    }
+
+    /** Mantém no máximo 100 vídeos gerados pelo Cold Clipador na galeria. */
+    private fun enforceSavedVideoLimit() {
+        val uris = mutableListOf<android.net.Uri>()
+        val projection = arrayOf(MediaStore.Video.Media._ID)
+        val selection = "${MediaStore.Video.Media.DISPLAY_NAME} LIKE ? OR ${MediaStore.Video.Media.DISPLAY_NAME} LIKE ?"
+        val args = arrayOf("coldclip%", "ColdClipador%")
+        contentResolver.query(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            projection,
+            selection,
+            args,
+            "${MediaStore.Video.Media.DATE_ADDED} ASC"
+        )?.use { cursor ->
+            val idIndex = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+            while (cursor.moveToNext()) {
+                uris.add(android.content.ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cursor.getLong(idIndex)))
+            }
+        }
+        while (uris.size >= 100) {
+            val oldest = uris.removeAt(0)
+            try { contentResolver.delete(oldest, null, null) } catch (error: Exception) {
+                android.util.Log.w("ColdClip", "Não foi possível remover o vídeo mais antigo do limite de 100", error)
+                break
+            }
+        }
     }
 
     private fun notification(message: String): Notification {
