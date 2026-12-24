@@ -365,8 +365,30 @@ class RecorderService : Service() {
     }
 
     private fun showClipResult(saved: Boolean) {
-        if (saved) setBubble("✓", Color.rgb(30, 160, 70), 1500L)
-        else setBubble("✕", Color.rgb(200, 40, 40), 2500L)
+        // Atualiza diretamente a bolinha de CLIP na thread principal. Isso evita
+        // perder o indicador verde quando o salvamento termina no executor em segundo plano.
+        val bubble = overlayRoot as? TextView ?: return
+        resetBubble?.let { mainHandler.removeCallbacks(it) }
+        resetBubble = null
+
+        bubble.text = if (saved) "✓" else "✕"
+        bubble.textSize = 30f
+        bubble.setTextColor(Color.WHITE)
+        (bubble.background as? GradientDrawable)?.setColor(
+            if (saved) Color.rgb(30, 160, 70) else Color.rgb(200, 40, 40)
+        )
+        bubble.contentDescription = if (saved) "Clipe de 30 segundos salvo" else "Falha ao salvar clipe"
+
+        val reset = Runnable {
+            if (overlayRoot === bubble) {
+                bubble.text = "CLIP"
+                bubble.textSize = 13f
+                bubble.contentDescription = "Salvar os últimos 30 segundos"
+                (bubble.background as? GradientDrawable)?.setColor(Color.rgb(111, 76, 180))
+            }
+        }
+        resetBubble = reset
+        mainHandler.postDelayed(reset, if (saved) 3000L else 2500L)
     }
 
     private fun showFloatingControls() {
